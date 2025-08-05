@@ -13,63 +13,58 @@ export const fetchUserById = async (id) => {
   return res.json();
 };
 // בודק האם קיים מייל אחר באותו מערכת (לא כולל את המשתמש שעורכים)
-export const checkUsernameExists = async (username, excludeUserId = null) => {
-  let url = `${API_URL}/check-username?username=${encodeURIComponent(username)}`;
-  if (excludeUserId) {
-    url += `&excludeUserId=${excludeUserId}`;
-  }
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Failed to check username');
-  const data = await res.json();
-  return data.exists;
-};
-export const checkEmailExists = async (email, excludeUserId = null) => {
-  // אם לא התקבל excludeUserId כפרמטר – נשלוף מה-localStorage
-  if (!excludeUserId) {
-    const currentUser = JSON.parse(localStorage.getItem('user'));
-    excludeUserId = currentUser?._id;
-  }
-
-  let url = `${API_URL}/check-email?email=${encodeURIComponent(email)}`;
-  if (excludeUserId) {
-    url += `&excludeUserId=${excludeUserId}`;
-  }
-
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('שגיאה בבדיקת האימייל');
-  const data = await res.json();
-  return data.exists;
+export const checkEmailExists = async (email) => {
+  const res = await fetch(`${API_URL}/check-email?email=${encodeURIComponent(email)}`);
+  if (!res.ok) throw new Error('שגיאה בבדיקת אימייל');
+  return await res.json(); // מחזיר true / false
 };
 
-// הוספת משתמש חדש
+export const checkUsernameExists = async (username) => {
+  const res = await fetch(`${API_URL}/check-username?username=${encodeURIComponent(username)}`);
+  if (!res.ok) throw new Error('שגיאה בבדיקת שם המשתמש');
+  return await res.json(); // מחזיר true / false
+};
+
 export const addNewUser = async (userData) => {
   const res = await fetch(`${API_URL}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(userData),
   });
+
   if (!res.ok) {
-    const error = await res.json();
-    throw new Error(error.message || 'Failed to create user');
+    const errorData = await res.json();
+    const error = new Error(errorData.message || 'שגיאה בהוספת משתמש');
+    error.data = errorData;
+    throw error;
   }
-  return res.json();
+  
+
+  return await res.json();
 };
+
 
 
 // עדכון משתמש קיים
+
 export const updateUser = async (id, userData) => {
   const res = await fetch(`${API_URL}/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify(userData),
   });
-  const data = await res.json(); // חשוב לקרוא את ה־body לפני בדיקת res.o
+
   if (!res.ok) {
-    throw new Error(data.message || 'שגיאה כללית בעדכון');
+    const errorData = await res.json(); // ⬅️ חשוב כדי לקבל את ההודעה מהשרת
+    throw new Error(errorData.message || 'שגיאה בעדכון המשתמש');
   }
-  return data;
+
+  return res.json(); // אם הצליח
 };
+
 
 export const loginUser = async (username, password) => {
   const res = await fetch(`${API_URL}/login`, {

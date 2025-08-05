@@ -15,39 +15,6 @@ const getuserbyid = async (req, res) => {
   }
 };
 
-// בדיקת כתובת אימייל
-const checkemail = async (req, res) => {
-  const { email, excludeUserId } = req.query;
-  if (!email) return res.status(400).json({ message: 'Email is required' });
-
-  try {
-    const query = { email };
-    if (excludeUserId && mongoose.Types.ObjectId.isValid(excludeUserId)) {
-      query._id = { $ne: new mongoose.Types.ObjectId(excludeUserId) };
-    }
-    const exists = await User.exists(query);
-    res.json({ exists: Boolean(exists) });
-  } catch (err) {
-    console.error('check-email error:', err);
-    res.status(500).json({ message: err.message });
-  }
-};
-
-// בדיקת שם משתמש קיים
-const checkUsername = async (req, res) => {
-  const { username } = req.query;
-  if (!username) return res.status(400).json({ message: 'Username is required' });
-
-  try {
-    const existingUser = await User.findOne({ username });
-    res.json({ exists: !!existingUser });
-  } catch (err) {
-    console.error('שגיאה בבדיקת שם משתמש:', err.message);
-    res.status(500).json({ message: 'שגיאה בשרת' });
-  }
-};
-
-// קבלת כל המשתמשים
 const getallusers = async (req, res) => {
   try {
     const users = await User.find();
@@ -57,8 +24,31 @@ const getallusers = async (req, res) => {
     res.status(500).json({ message: 'שגיאה בשרת בשליפת המשתמשים' });
   }
 };
+// יצירת משתמש חדש
+// בדיקת מייל קיים
+const checkEmailExists = async (req, res) => {
+  const { email } = req.query;
+  if (!email) return res.status(400).json({ message: 'Email is required' });
+  try {
+    const user = await User.findOne({ email });
+    res.json(!!user);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error checking email' });
+  }
+};
 
-// הוספת משתמש חדש
+// בדיקת שם משתמש קיים
+const checkUsernameExists = async (req, res) => {
+  const { username } = req.query;
+  if (!username) return res.status(400).json({ message: 'Username is required' });
+  try {
+    const user = await User.findOne({ username });
+    res.json(!!user);
+  } catch (err) {
+    res.status(500).json({ message: 'Server error checking username' });
+  }
+};
+
 const addnewuser = async (req, res) => {
   try {
     const { email, username, password, firstName, lastName, phone } = req.body;
@@ -71,30 +61,81 @@ const addnewuser = async (req, res) => {
     if (userExists) {
       return res.status(409).json({ message: 'אימייל כבר רשום במערכת' });
     }
+    const usernameExists = await User.findOne({ username });
+    if (usernameExists) {
+      return res.status(409).json({ message: 'שם המשתמש כבר רשום במערכת' });
+    }
 
     const newUser = new User({ email, username, password, firstName, lastName, phone });
     await newUser.save();
 
     res.status(201).json({ message: 'המשתמש נרשם בהצלחה' });
   } catch (err) {
+    // בדיקת שגיאת ולידציה של Mongoose
+    if (err.name === 'ValidationError') {
+      const errors = Object.values(err.errors).map(e => e.message);
+      return res.status(400).json({ message: 'שדות לא תקינים', errors });
+    }
+
     console.error('שגיאה ביצירת משתמש:', err);
     res.status(500).json({ error: 'ההרשמה נכשלה', details: err.message });
   }
 };
+
 // עדכון משתמש
+
 const updateuser = async (req, res) => {
   const { id } = req.params;
-  const updateFields = req.body;
+  const updateFields = { ...req.body };
+  console.log('raw id from params:', req.params.id);
 
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid ID format' });
+  }
   try {
-    const existingUser = await User.findOne({ email: updateFields.email, _id: { $ne: id } });
-    if (existingUser) {
-      return res.status(400).json({ message: 'אימייל זה כבר קיים במערכת' });
+    const userId = new mongoose.Types.ObjectId(id);
+
+    // הסרת שדות ריקים
+    Object.keys(updateFields).forEach((key) => {
+      const value = updateFields[key];
+      if (value === '' || value === null || value === undefined) {
+        delete updateFields[key];
+      }
+    });
+console.log(userId)
+    // שליפת המשתמש המקורי
+    const currentUser = await User.findById(userId);
+    console.log(currentUser)
+    if (!currentUser) {
+      return res.status(404).json({ message: 'משתמש לא נמצא' });
     }
 
-    const updatedUser = await User.findByIdAndUpdate(id, updateFields, { new: true });
-    res.json(updatedUser);
+    // בדיקת אימייל — רק אם שונה
+    if (updateFields.email && updateFields.email !== currentUser.email) {
+      const emailExists = await User.exists({
+        email: updateFields.email,
+        _id: { $ne: userId }
+      });
+      if (emailExists) {
+        return res.status(400).json({ message: 'האימייל כבר קיים במערכת' });
+      }
+    }
 
+    // בדיקת שם משתמש — רק אם שונה
+    if (updateFields.username && updateFields.username !== currentUser.username) {
+      const usernameExists = await User.exists({
+        username: updateFields.username,
+        _id: { $ne: userId }
+      });
+      if (usernameExists) {
+        return res.status(400).json({ message: 'שם המשתמש כבר קיים במערכת' });
+      }
+    }
+
+    // עדכון בפועל
+    const updatedUser = await User.findByIdAndUpdate(userId, updateFields, { new: true });
+
+    res.json(updatedUser);
   } catch (error) {
     console.error('שגיאה בעדכון משתמש:', error.message);
     res.status(500).json({ message: 'שגיאה בשרת בעדכון המשתמש' });
@@ -115,8 +156,7 @@ const deleteuserbyid = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'שגיאה בשרת במחיקת המשתמש' });
-  }
-};
+  }}
 // התחברות כמנהל בלבד
 const logingin = async (req, res) => {
   const { username, password } = req.body;
@@ -146,11 +186,11 @@ const logingin = async (req, res) => {
 
 export {
   logingin,
-  checkemail,
+  checkEmailExists,
   getallusers,
   getuserbyid,
   addnewuser,
   updateuser,
   deleteuserbyid,
-  checkUsername
+  checkUsernameExists
 };

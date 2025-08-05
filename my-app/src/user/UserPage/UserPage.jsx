@@ -20,7 +20,8 @@ export default function UserPage() {
     firstName: user?.firstName || '',
     lastName: user?.lastName || '',
     email: user?.email || '',
-    username:user?.username||''
+    username:user?.username||'',
+    password : user?.password || ''
   });
 
   // שליפת ההרשמות של המשתמש

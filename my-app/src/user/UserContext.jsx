@@ -1,12 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import initialClasses from '../../../shared/Classesdata';
 import { fetchUserById } from '../../src/api/userapi'; // ודאי שהנתיב נכון
 
 const UserContext = createContext();
 
 export const UserProvider = ({ children }) => {
   const [isAdmin, setIsAdmin] = useState(false);
-  const [classesList, setClassesList] = useState(initialClasses);
+  const [classesList, setClassesList] = useState([]); // רשימה ריקה כברירת מחדל
   const [user, setUser] = useState(null);
 
   // התחברות ושמירת ID בלבד

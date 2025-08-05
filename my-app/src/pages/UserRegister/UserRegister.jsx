@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import styles from './UserRegister.module.css';
+import { toast } from 'react-toastify';
 import { Link } from 'react-router-dom';
 import {
   checkEmailExists,
@@ -20,15 +21,27 @@ function RegisterPage() {
   const [emailExists, setEmailExists] = useState(false);
   const [userExists, setUserExists] = useState(false);
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const emailTimeout = useRef(null);
+  const usernameTimeout = useRef(null);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setFieldErrors((prev) => ({ ...prev, [name]: '' }));
 
     if (name === 'email') {
-      checkEmail(value);
+      clearTimeout(emailTimeout.current);
+      emailTimeout.current = setTimeout(() => {
+        checkEmail(value);
+      }, 500);
     } else if (name === 'username') {
-      checkUsername(value);
+      clearTimeout(usernameTimeout.current);
+      usernameTimeout.current = setTimeout(() => {
+        checkUsername(value);
+      }, 500);
     }
   };
 
@@ -52,22 +65,33 @@ function RegisterPage() {
     }
   };
 
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-
+  
+    setFieldErrors({});
+    setMessage('');
+  
     if (emailExists) {
       setMessage('המייל הזה כבר קיים. אנא התחבר');
+      toast.error('🛑 המייל הזה כבר קיים. אנא התחבר');
       return;
     }
-
+  
     if (userExists) {
       setMessage('שם המשתמש כבר קיים במערכת');
+      toast.error('🛑 שם המשתמש כבר קיים במערכת');
       return;
     }
-
+  
+    setLoading(true);
     try {
-      await addNewUser(formData); // ← שימוש בפונקציה מה־API
+      await addNewUser(formData);
+  
+      // ✅ הצלחה
       setMessage('נרשמת בהצלחה!');
+      toast.success('🎉 נרשמת בהצלחה!');
+  
       setFormData({
         username: '',
         firstName: '',
@@ -76,14 +100,35 @@ function RegisterPage() {
         password: '',
         phone: '',
       });
+  
       setEmailExists(false);
       setUserExists(false);
     } catch (err) {
-      console.error(err);
-      setMessage('שגיאה ברישום: ' + err.message);
+      console.error('שגיאה ברישום:', err);
+  
+      // שגיאות ולידציה מהשרת (400)
+      if (err.response && err.response.status === 400 && err.response.data?.errors) {
+        const errors = err.response.data.errors;
+        const formatted = {};
+        for (let key in errors) {
+          formatted[key] = errors[key].message;
+        }
+        setFieldErrors(formatted);
+        setMessage('יש שגיאות בטופס. תקני ונסי שוב.');
+        toast.error('🛑 יש שגיאות בטופס. בדקי את השדות');
+      }
+  
+      // שגיאה רגילה/כללית מהשרת
+      else {
+        const serverMsg = err.response?.data?.message || err.message || 'שגיאה כללית';
+        setMessage('שגיאה ברישום: ' + serverMsg);
+        toast.error('🚫 שגיאה ברישום: ' + serverMsg);
+      }
+    } finally {
+      setLoading(false);
     }
   };
-
+  
   return (
     <div className={styles.container}>
       <h2 className={styles.title}>רישום לאתר</h2>
@@ -98,6 +143,7 @@ function RegisterPage() {
         {userExists && (
           <p className={styles.warning}>שם המשתמש כבר קיים. בחרי אחר</p>
         )}
+        {fieldErrors.username && <p className={styles.warning}>{fieldErrors.username}</p>}
 
         <input
           name="firstName"
@@ -106,6 +152,8 @@ function RegisterPage() {
           onChange={handleChange}
           required
         />
+        {fieldErrors.firstName && <p className={styles.warning}>{fieldErrors.firstName}</p>}
+
         <input
           name="lastName"
           placeholder="שם משפחה"
@@ -113,6 +161,8 @@ function RegisterPage() {
           onChange={handleChange}
           required
         />
+        {fieldErrors.lastName && <p className={styles.warning}>{fieldErrors.lastName}</p>}
+
         <input
           name="email"
           type="email"
@@ -126,6 +176,7 @@ function RegisterPage() {
             המייל הזה כבר רשום. <Link to="/login">התחברי כאן</Link>
           </p>
         )}
+        {fieldErrors.email && <p className={styles.warning}>{fieldErrors.email}</p>}
 
         <input
           name="password"
@@ -135,6 +186,8 @@ function RegisterPage() {
           onChange={handleChange}
           required
         />
+        {fieldErrors.password && <p className={styles.warning}>{fieldErrors.password}</p>}
+
         <input
           name="phone"
           type="tel"
@@ -143,13 +196,24 @@ function RegisterPage() {
           onChange={handleChange}
           required
         />
+        {fieldErrors.phone && <p className={styles.warning}>{fieldErrors.phone}</p>}
 
-        <button type="submit" disabled={emailExists || userExists}>
-          הרשמה
+        <button type="submit" disabled={emailExists || userExists || loading}>
+          {loading ? 'נרשם...' : 'הרשמה'}
         </button>
       </form>
 
-      {message && <p className={styles.message}>{message}</p>}
+      {message && (
+        <p
+          className={
+            message.includes('שגיאה') || message.includes('קיים') || message.includes('שגיאות')
+              ? styles.warning
+              : styles.message
+          }
+        >
+          {message}
+        </p>
+      )}
     </div>
   );
 }
